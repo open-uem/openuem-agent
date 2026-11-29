@@ -17,7 +17,7 @@ import (
 
 func (r *Report) getSystemUpdateInfo() error {
 	switch r.OS {
-	case "ubuntu", "debian", "linuxmint", "neon":
+	case "ubuntu", "debian", "linuxmint", "neon", "xubuntu", "kubuntu", "lubuntu", "mate", "ubuntu-budgie", "ubuntu-studio", "ubuntu-kylin", "ubuntu-unity", "cinnamon", "edubuntu":
 		if err := r.getAptInformation(); err != nil {
 			log.Printf("[ERROR]: could not get pending security updates, reason: %v", err)
 		} else {

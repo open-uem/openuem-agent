@@ -29,7 +29,7 @@ func (r *Report) getOperatingSystemInfo(debug bool) error {
 	// Ubuntu flavors (Xubuntu, Lubuntu, ...) keep NAME="Ubuntu" in os-release,
 	// so the flavor can only be told apart by its installed desktop meta-package.
 	if distro == "Ubuntu" || distro == "" {
-		if flavor := ubuntuFlavor(); flavor != "" {
+		if flavor := ubuntuFlavor(false); flavor != "" {
 			distro = flavor
 		}
 	}
@@ -86,7 +86,6 @@ func (r *Report) getOperatingSystemInfo(debug bool) error {
 	return nil
 }
 
-
 // osReleaseValue returns a value from /etc/os-release (or /usr/lib/os-release),
 // unquoting it if needed.
 func osReleaseValue(key string) string {
@@ -95,7 +94,7 @@ func osReleaseValue(key string) string {
 		if err != nil {
 			continue
 		}
-		for _, line := range strings.Split(string(data), "\n") {
+		for line := range strings.SplitSeq(string(data), "\n") {
 			k, v, ok := strings.Cut(line, "=")
 			if !ok || k != key {
 				continue
@@ -107,28 +106,42 @@ func osReleaseValue(key string) string {
 }
 
 // ubuntuFlavors maps the desktop meta-package of each Ubuntu flavor to the
-// name it should report.
+// name it should report. The minimal versions of the metapackages have
+// been added too
 var ubuntuFlavors = []struct {
-	pkg  string
-	name string
+	pkg       string
+	name      string
+	shortName string
 }{
-	{"xubuntu-desktop", "Xubuntu"},
-	{"kubuntu-desktop", "Kubuntu"},
-	{"lubuntu-desktop", "Lubuntu"},
-	{"ubuntu-mate-desktop", "Ubuntu MATE"},
-	{"ubuntubudgie-desktop", "Ubuntu Budgie"},
-	{"ubuntustudio-desktop", "Ubuntu Studio"},
-	{"ubuntukylin-desktop", "Ubuntu Kylin"},
-	{"ubuntu-unity-desktop", "Ubuntu Unity"},
-	{"ubuntucinnamon-desktop", "Ubuntu Cinnamon"},
-	{"edubuntu-desktop", "Edubuntu"},
+	{"xubuntu-desktop", "Xubuntu", "xubuntu"},
+	{"kubuntu-desktop", "Kubuntu", "kubuntu"},
+	{"lubuntu-desktop", "Lubuntu", "lubuntu"},
+	{"ubuntu-mate-desktop", "Ubuntu MATE", "mate"},
+	{"ubuntubudgie-desktop", "Ubuntu Budgie", "ubuntu-budgie"},
+	{"ubuntustudio-desktop", "Ubuntu Studio", "ubuntu-studio"},
+	{"ubuntukylin-desktop", "Ubuntu Kylin", "ubuntu-kylin"},
+	{"ubuntu-unity-desktop", "Ubuntu Unity", "ubuntu-unity"},
+	{"ubuntucinnamon-desktop", "Ubuntu Cinnamon", "cinnamon"},
+	{"edubuntu-desktop", "Edubuntu", "edubuntu"},
+	{"xubuntu-desktop-minimal", "Xubuntu", "xubuntu"},
+	{"kubuntu-desktop-minimal", "Kubuntu", "kubuntu"},
+	{"lubuntu-desktop-minimal", "Lubuntu", "lubuntu"},
+	{"ubuntu-mate-desktop-minimal", "Ubuntu MATE", "mate"},
+	{"ubuntubudgie-desktop-minimal", "Ubuntu Budgie", "ubuntu-budgie"},
+	{"ubuntustudio-desktop-minimal", "Ubuntu Studio", "ubuntu-studio"},
+	{"ubuntukylin-desktop-minimal", "Ubuntu Kylin", "ubuntu-kylin"},
+	{"ubuntu-unity-desktop-minimal", "Ubuntu Unity", "ubuntu-unity"},
+	{"ubuntucinnamon-desktop-minimal", "Ubuntu Cinnamon", "cinnamon"},
+	{"edubuntu-desktop-minimal", "Edubuntu", "edubuntu"},
 }
 
 // ubuntuFlavor returns the Ubuntu flavor name (e.g. Xubuntu) when exactly one
 // flavor desktop meta-package is installed according to the dpkg status file.
 // Returns "" for plain Ubuntu, non-dpkg systems, or ambiguous setups where
 // several flavor meta-packages coexist.
-func ubuntuFlavor() string {
+// A flag will be used to specify if we must return the short name
+// that will be used to identify the OS and show the right icon in the console
+func ubuntuFlavor(shortName bool) string {
 	data, err := os.ReadFile("/var/lib/dpkg/status")
 	if err != nil {
 		return ""
@@ -136,9 +149,9 @@ func ubuntuFlavor() string {
 
 	installed := map[string]bool{}
 	pkg := ""
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.HasPrefix(line, "Package: ") {
-			pkg = strings.TrimPrefix(line, "Package: ")
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if after, ok := strings.CutPrefix(line, "Package: "); ok {
+			pkg = after
 		} else if strings.HasPrefix(line, "Status: ") {
 			installed[pkg] = line == "Status: install ok installed"
 		}
@@ -150,7 +163,11 @@ func ubuntuFlavor() string {
 			if flavor != "" {
 				return ""
 			}
-			flavor = f.name
+			if shortName {
+				flavor = f.shortName
+			} else {
+				flavor = f.name
+			}
 		}
 	}
 	return flavor
