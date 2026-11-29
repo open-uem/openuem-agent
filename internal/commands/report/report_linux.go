@@ -30,6 +30,13 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 	report := Report{}
 	report.AgentID = agentId
 	report.OS = si.OS.Vendor
+	if report.OS == "ubuntu" {
+		shortName := ubuntuFlavor(true)
+		if shortName != "" {
+			report.OS = shortName
+		}
+	}
+
 	report.SFTPPort = sftpPort
 	report.VNCProxyPort = vncProxyPort
 	report.CertificateReady = isCertificateReady()

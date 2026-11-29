@@ -91,7 +91,7 @@ func (r *Report) getApplicationsInfo(debug bool) error {
 				}
 			}
 			switch os {
-			case "debian", "ubuntu", "linuxmint", "neon":
+			case "debian", "ubuntu", "linuxmint", "neon", "xubuntu", "kubuntu", "lubuntu", "mate", "ubuntu-budgie", "ubuntu-studio", "ubuntu-kylin", "ubuntu-unity", "cinnamon", "edubuntu":
 				if !strings.Contains(p, "flatpak/exports") && !strings.Contains(p, "snapd/desktop") {
 					myApp, err := getDpkgInfo(p, debug)
 					if err != nil {
