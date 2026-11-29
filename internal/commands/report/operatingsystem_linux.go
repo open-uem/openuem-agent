@@ -25,6 +25,15 @@ func (r *Report) getOperatingSystemInfo(debug bool) error {
 	// #206: prefer the distribution's own NAME (e.g. Kubuntu, Xubuntu) over the
 	// vendor, which resolves to the base distribution (Ubuntu) for derivates.
 	distro := osReleaseValue("NAME")
+
+	// Ubuntu flavors (Xubuntu, Lubuntu, ...) keep NAME="Ubuntu" in os-release,
+	// so the flavor can only be told apart by its installed desktop meta-package.
+	if distro == "Ubuntu" || distro == "" {
+		if flavor := ubuntuFlavor(); flavor != "" {
+			distro = flavor
+		}
+	}
+
 	if distro == "" {
 		distro = si.OS.Vendor
 	}
@@ -95,6 +104,56 @@ func osReleaseValue(key string) string {
 		}
 	}
 	return ""
+}
+
+// ubuntuFlavors maps the desktop meta-package of each Ubuntu flavor to the
+// name it should report.
+var ubuntuFlavors = []struct {
+	pkg  string
+	name string
+}{
+	{"xubuntu-desktop", "Xubuntu"},
+	{"kubuntu-desktop", "Kubuntu"},
+	{"lubuntu-desktop", "Lubuntu"},
+	{"ubuntu-mate-desktop", "Ubuntu MATE"},
+	{"ubuntubudgie-desktop", "Ubuntu Budgie"},
+	{"ubuntustudio-desktop", "Ubuntu Studio"},
+	{"ubuntukylin-desktop", "Ubuntu Kylin"},
+	{"ubuntu-unity-desktop", "Ubuntu Unity"},
+	{"ubuntucinnamon-desktop", "Ubuntu Cinnamon"},
+	{"edubuntu-desktop", "Edubuntu"},
+}
+
+// ubuntuFlavor returns the Ubuntu flavor name (e.g. Xubuntu) when exactly one
+// flavor desktop meta-package is installed according to the dpkg status file.
+// Returns "" for plain Ubuntu, non-dpkg systems, or ambiguous setups where
+// several flavor meta-packages coexist.
+func ubuntuFlavor() string {
+	data, err := os.ReadFile("/var/lib/dpkg/status")
+	if err != nil {
+		return ""
+	}
+
+	installed := map[string]bool{}
+	pkg := ""
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "Package: ") {
+			pkg = strings.TrimPrefix(line, "Package: ")
+		} else if strings.HasPrefix(line, "Status: ") {
+			installed[pkg] = line == "Status: install ok installed"
+		}
+	}
+
+	flavor := ""
+	for _, f := range ubuntuFlavors {
+		if installed[f.pkg] {
+			if flavor != "" {
+				return ""
+			}
+			flavor = f.name
+		}
+	}
+	return flavor
 }
 
 func (r *Report) getUsername() error {
