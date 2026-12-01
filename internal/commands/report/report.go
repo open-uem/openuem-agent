@@ -25,6 +25,7 @@ func (r *Report) Print() {
 	fmt.Printf("\n** 🕵  Agent *********************************************************************************************************\n")
 	fmt.Printf("%-40s |  %s\n", "Computer Name", r.Hostname)
 	fmt.Printf("%-40s |  %s\n", "IP address", r.IP)
+	fmt.Printf("%-40s |  %s\n", "WAN IP address", r.WAN)
 	fmt.Printf("%-40s |  %s\n", "Operating System", r.OS)
 
 	r.logComputer()
