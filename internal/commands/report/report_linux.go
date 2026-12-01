@@ -119,6 +119,20 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 	})
 
 	wg.Go(func() {
+		if err := report.getFirewallInfo(); err != nil {
+			// Retry
+			report.getFirewallInfo()
+		}
+	})
+
+	wg.Go(func() {
+		if err := report.getTPMInfo(); err != nil {
+			// Retry
+			report.getTPMInfo()
+		}
+	})
+
+	wg.Go(func() {
 		if err := report.getNetworkAdaptersInfo(debug); err != nil {
 			return
 		}
@@ -184,6 +198,10 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 	})
 
 	wg.Wait()
+
+	if err := report.getWANAddress(); err != nil {
+		log.Printf("[INFO]: could not get WAN address: %v", err)
+	}
 
 	// These tasks can affect previous tasks
 	if err := report.getSystemUpdateInfo(); err != nil {
