@@ -35,6 +35,7 @@ func (r *Report) Print() {
 	r.logPrinters()
 	r.logShares()
 	r.logAntivirus()
+	r.logFirewall()
 	r.logSystemUpdate()
 	r.logNetworkAdapters()
 	r.logApplications()
