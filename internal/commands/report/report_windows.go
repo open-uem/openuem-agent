@@ -134,6 +134,14 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 		log.Println("[ERROR]: error retrieving antivirus info")
 	}
 
+	if err := report.getFirewallInfo(debug); err != nil {
+		log.Println("[ERROR]: error retrieving firewall info")
+	}
+
+	if err := report.getTPMInfo(debug); err != nil {
+		log.Println("[ERROR]: error retrieving TPM info")
+	}
+
 	if err := report.getNetworkAdaptersInfo(debug); err != nil {
 		log.Println("[ERROR]: error retrieving network adapters info")
 	}
