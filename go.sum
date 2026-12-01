@@ -1,5 +1,5 @@
-github.com/Devority/nats v0.11.1-0.20261201182013-a43e2fa0f350 h1:BNQVLNgXgrEnFiH/AXkgCclAIyNSa/4xQxFUE6gAcms=
-github.com/Devority/nats v0.11.1-0.20261201182013-a43e2fa0f350/go.mod h1:chcBtTU0QNmPvWecVPVlGe5LcEBHevv1Ee+ye8AnLAg=
+github.com/Devority/nats v0.11.1-0.20261201191656-14754b3389e2 h1:Lhs2ufXVXT/Ul45opSWayA9mVUT5Q5kUzbqjBHKuz1Y=
+github.com/Devority/nats v0.11.1-0.20261201191656-14754b3389e2/go.mod h1:chcBtTU0QNmPvWecVPVlGe5LcEBHevv1Ee+ye8AnLAg=
 github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be h1:9AeTilPcZAjCFIImctFaOjnTIavg87rW78vTPkQqLI8=
 github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be/go.mod h1:ySMOLuWl6zY27l47sB3qLNK6tF2fkHG55UZxx8oIVo4=
 github.com/apenella/go-ansible/v2 v2.4.1 h1:bepwxCNIVg3185dKmb60jhNhgvVWvVpICCnGHEF9MQc=

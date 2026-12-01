@@ -115,6 +115,13 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 	})
 
 	wg.Go(func() {
+		if err := report.getTPMInfo(); err != nil {
+			// Retry
+			report.getTPMInfo()
+		}
+	})
+
+	wg.Go(func() {
 		if err := report.getNetworkAdaptersInfo(debug); err != nil {
 			// Retry
 			report.getNetworkAdaptersInfo(debug)
