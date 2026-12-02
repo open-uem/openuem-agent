@@ -5,6 +5,8 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -12,6 +14,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/nats-io/nats.go"
 	openuem_nats "github.com/open-uem/nats"
@@ -60,7 +63,7 @@ func isRemovableBitLockerDrive(drive string) (bool, error) {
 
 func bitLockerCommandScript(action openuem_nats.BitLockerAction) (string, error) {
 	drive := strings.ToUpper(action.Drive)
-	confirm := "-Confirm:$false"
+	confirm := "-Confirm:$false -ErrorAction Stop"
 
 	switch action.Action {
 	case openuem_nats.BitLockerEncrypt:
@@ -106,19 +109,32 @@ func bitLockerScript(action openuem_nats.BitLockerAction) (string, error) {
 	}
 
 	drive := strings.ToUpper(action.Drive)
-	return fmt.Sprintf(`$volume = Get-BitLockerVolume -MountPoint '%s' -ErrorAction Stop
-if ($null -eq $volume) {
-	throw "Drive %s was not found or is not supported by BitLocker."
+	return fmt.Sprintf(`try {
+	$volume = Get-BitLockerVolume -MountPoint '%s' -ErrorAction Stop
+	if ($null -eq $volume) {
+		throw "Drive %s was not found or is not supported by BitLocker."
+	}
+%s
+} catch {
+	Write-Error $_.Exception.Message
+	exit 1
+}`, drive, drive, commandScript), nil
 }
-%s`, drive, drive, commandScript), nil
+
+func encodePowerShellScript(script string) string {
+	utf16Script := utf16.Encode([]rune(script))
+	encodedBytes := make([]byte, len(utf16Script)*2)
+	for i, c := range utf16Script {
+		binary.LittleEndian.PutUint16(encodedBytes[i*2:], c)
+	}
+	return base64.StdEncoding.EncodeToString(encodedBytes)
 }
 
 func executeBitLockerPowerShell(script string, env map[string]string) (string, string, error) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-")
-	cmd.Stdin = strings.NewReader(script)
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePowerShellScript(script))
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.Env = os.Environ()
@@ -225,7 +241,7 @@ func (a *Agent) BitLockerSubscribe() error {
 		}
 
 		stdout, stderr, err := executeBitLockerPowerShell("$ErrorActionPreference = 'Stop'\n"+script, env)
-		if err != nil {
+		if err != nil || strings.TrimSpace(stderr) != "" {
 			result.Success = false
 			result.Message = bitLockerErrorMessage(err, stderr)
 		} else {

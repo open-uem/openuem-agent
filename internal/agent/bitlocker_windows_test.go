@@ -73,3 +73,24 @@ func TestBitLockerScriptChecksVolumeExists(t *testing.T) {
 		t.Fatal("script does not validate that the volume exists")
 	}
 }
+func TestBitLockerScriptStopsOnCmdletErrors(t *testing.T) {
+	script, err := bitLockerScript(openuem_nats.BitLockerAction{
+		Action: openuem_nats.BitLockerDecrypt,
+		Drive:  "Z:",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(script, "try {") || !strings.Contains(script, "exit 1") {
+		t.Fatal("script does not stop execution on cmdlet errors")
+	}
+	if !strings.Contains(script, "-ErrorAction Stop") {
+		t.Fatal("cmdlets do not use terminating errors")
+	}
+}
+func TestEncodePowerShellScript(t *testing.T) {
+	encoded := encodePowerShellScript("Write-Output 'hello'")
+	if encoded == "" || strings.Contains(encoded, "hello") {
+		t.Fatal("script was not encoded correctly")
+	}
+}
