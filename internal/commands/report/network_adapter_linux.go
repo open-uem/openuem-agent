@@ -12,6 +12,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	openuem_nats "github.com/open-uem/nats"
@@ -132,26 +133,79 @@ func (r *Report) getNetworkAdaptersFromLinux() error {
 	return nil
 }
 
+type linuxDefaultRoute struct {
+	gateway string
+	iface   string
+	metric  int
+}
+
+func parseLinuxDefaultRoutes(output string) []linuxDefaultRoute {
+	routes := []linuxDefaultRoute{}
+
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "default" {
+			continue
+		}
+
+		route := linuxDefaultRoute{}
+		for i := 1; i < len(fields); i++ {
+			if i+1 >= len(fields) {
+				continue
+			}
+
+			switch fields[i] {
+			case "via":
+				route.gateway = fields[i+1]
+				i++
+			case "dev":
+				route.iface = fields[i+1]
+				i++
+			case "metric":
+				metric, err := strconv.Atoi(fields[i+1])
+				if err == nil {
+					route.metric = metric
+				}
+				i++
+			}
+		}
+
+		if route.gateway != "" && route.iface != "" {
+			routes = append(routes, route)
+		}
+	}
+
+	return routes
+}
+
+func lowestMetricLinuxDefaultRoute(routes []linuxDefaultRoute) linuxDefaultRoute {
+	lowestMetricRoute := routes[0]
+	for _, route := range routes[1:] {
+		if route.metric < lowestMetricRoute.metric {
+			lowestMetricRoute = route
+		}
+	}
+	return lowestMetricRoute
+}
+
 func getDefaultGateway() (string, string, error) {
-	cmd := "ip route show default | awk '/default/ {print $3, $5}'"
-	out, err := exec.Command("bash", "-c", cmd).Output()
+	out, err := exec.Command("ip", "route", "show", "default").Output()
 	if err != nil {
 		return "", "", err
 	}
 
-	commandOutput := strings.TrimSpace(string(out))
-
-	d := strings.Split(commandOutput, " ")
-	if len(d) != 2 {
+	routes := parseLinuxDefaultRoutes(string(out))
+	if len(routes) == 0 {
 		return "", "", errors.New("could not get default gateway and the interface used to reach it")
 	}
 
-	ipv4 := net.ParseIP(d[0])
+	route := lowestMetricLinuxDefaultRoute(routes)
+	ipv4 := net.ParseIP(route.gateway)
 	if ipv4 == nil {
 		return "", "", errors.New("could not parse default gateway IP address")
 	}
 
-	return d[0], d[1], nil
+	return route.gateway, route.iface, nil
 }
 
 func getDNSservers() string {
