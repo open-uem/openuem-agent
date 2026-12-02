@@ -1,0 +1,206 @@
+//go:build windows
+
+package agent
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+
+	"github.com/nats-io/nats.go"
+	openuem_nats "github.com/open-uem/nats"
+)
+
+var bitLockerDriveRegex = regexp.MustCompile(`^[A-Za-z]:$`)
+
+func validBitLockerDrive(drive string) bool {
+	return bitLockerDriveRegex.MatchString(drive)
+}
+
+func validBitLockerAction(action string) bool {
+	switch action {
+	case openuem_nats.BitLockerEncrypt,
+		openuem_nats.BitLockerSuspend,
+		openuem_nats.BitLockerResume,
+		openuem_nats.BitLockerDecrypt,
+		openuem_nats.BitLockerEnableAutoUnlock,
+		openuem_nats.BitLockerDisableAutoUnlock,
+		openuem_nats.BitLockerChangePassphrase:
+		return true
+	default:
+		return false
+	}
+}
+
+func bitLockerScript(action openuem_nats.BitLockerAction) (string, error) {
+	drive := strings.ToUpper(action.Drive)
+	confirm := "-Confirm:$false"
+
+	switch action.Action {
+	case openuem_nats.BitLockerEncrypt:
+		if action.Passphrase != "" {
+			return fmt.Sprintf(`$pass = ConvertTo-SecureString -String $env:OPENUEM_BITLOCKER_PASSPHRASE -AsPlainText -Force
+Enable-BitLocker -MountPoint '%s' -PasswordProtector -Password $pass -EncryptionMethod XtsAes256 %s | Out-Null
+Write-Output 'BitLocker encryption has been started.'`, drive, confirm), nil
+		}
+		return fmt.Sprintf(`Enable-BitLocker -MountPoint '%s' -TpmProtector -EncryptionMethod XtsAes256 %s | Out-Null
+Write-Output 'BitLocker encryption has been started.'`, drive, confirm), nil
+	case openuem_nats.BitLockerSuspend:
+		return fmt.Sprintf(`Suspend-BitLocker -MountPoint '%s' %s | Out-Null
+Write-Output 'BitLocker protection has been suspended.'`, drive, confirm), nil
+	case openuem_nats.BitLockerResume:
+		return fmt.Sprintf(`Resume-BitLocker -MountPoint '%s' %s | Out-Null
+Write-Output 'BitLocker protection has been resumed.'`, drive, confirm), nil
+	case openuem_nats.BitLockerDecrypt:
+		return fmt.Sprintf(`Disable-BitLocker -MountPoint '%s' %s | Out-Null
+Write-Output 'BitLocker decryption has been started.'`, drive, confirm), nil
+	case openuem_nats.BitLockerEnableAutoUnlock:
+		return fmt.Sprintf(`Enable-BitLockerAutoUnlock -MountPoint '%s' %s | Out-Null
+Write-Output 'BitLocker auto-unlock has been enabled.'`, drive, confirm), nil
+	case openuem_nats.BitLockerDisableAutoUnlock:
+		return fmt.Sprintf(`Disable-BitLockerAutoUnlock -MountPoint '%s' %s | Out-Null
+Write-Output 'BitLocker auto-unlock has been disabled.'`, drive, confirm), nil
+	case openuem_nats.BitLockerChangePassphrase:
+		return fmt.Sprintf(`$pass = ConvertTo-SecureString -String $env:OPENUEM_BITLOCKER_NEWPASSPHRASE -AsPlainText -Force
+$oldProtectorIds = @(Get-BitLockerVolume -MountPoint '%s' | Select-Object -ExpandProperty KeyProtector | Where-Object { $_.KeyProtectorType -eq 'Password' } | Select-Object -ExpandProperty KeyProtectorId)
+Add-BitLockerKeyProtector -MountPoint '%s' -PasswordProtector -Password $pass %s | Out-Null
+foreach ($id in $oldProtectorIds) {
+	Remove-BitLockerKeyProtector -MountPoint '%s' -KeyProtectorId $id %s | Out-Null
+}
+Write-Output 'BitLocker passphrase has been changed.'`, drive, drive, confirm, drive, confirm), nil
+	default:
+		return "", fmt.Errorf("unsupported BitLocker action")
+	}
+}
+
+func executeBitLockerPowerShell(script string, env map[string]string) (string, string, error) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-")
+	cmd.Stdin = strings.NewReader(script)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	cmd.Env = os.Environ()
+	for key, value := range env {
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
+
+	err := cmd.Run()
+	return stdout.String(), stderr.String(), err
+}
+
+func bitLockerErrorMessage(err error, stderr string) string {
+	if strings.TrimSpace(stderr) != "" {
+		return strings.TrimSpace(stderr)
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return "unknown BitLocker error"
+}
+
+func (a *Agent) BitLockerSubscribe() error {
+	_, err := a.NATSConnection.QueueSubscribe("agent.bitlocker."+a.Config.UUID, "openuem-agent-management", func(msg *nats.Msg) {
+		log.Println("[INFO]: BitLocker action request received")
+
+		action := openuem_nats.BitLockerAction{}
+		result := openuem_nats.BitLockerResult{}
+
+		if err := json.Unmarshal(msg.Data, &action); err != nil {
+			result.Success = false
+			result.Message = fmt.Sprintf("could not unmarshal BitLocker action: %v", err)
+			respondToBitLockerRequest(msg, result)
+			return
+		}
+
+		action.Drive = strings.ToUpper(strings.TrimSpace(action.Drive))
+		result.Action = action.Action
+		result.Drive = action.Drive
+
+		if !validBitLockerAction(action.Action) {
+			result.Success = false
+			result.Message = "unsupported BitLocker action"
+			respondToBitLockerRequest(msg, result)
+			return
+		}
+
+		if !validBitLockerDrive(action.Drive) {
+			result.Success = false
+			result.Message = "invalid drive letter"
+			respondToBitLockerRequest(msg, result)
+			return
+		}
+
+		needsPassphrase := action.Action == openuem_nats.BitLockerEncrypt && action.Passphrase != ""
+		if action.Action == openuem_nats.BitLockerChangePassphrase && action.NewPassphrase == "" {
+			result.Success = false
+			result.Message = "new passphrase is required"
+			respondToBitLockerRequest(msg, result)
+			return
+		}
+		if needsPassphrase && len(action.Passphrase) < 8 {
+			result.Success = false
+			result.Message = "passphrase must contain at least 8 characters"
+			respondToBitLockerRequest(msg, result)
+			return
+		}
+		if action.Action == openuem_nats.BitLockerChangePassphrase && len(action.NewPassphrase) < 8 {
+			result.Success = false
+			result.Message = "new passphrase must contain at least 8 characters"
+			respondToBitLockerRequest(msg, result)
+			return
+		}
+
+		script, err := bitLockerScript(action)
+		if err != nil {
+			result.Success = false
+			result.Message = err.Error()
+			respondToBitLockerRequest(msg, result)
+			return
+		}
+
+		env := map[string]string{}
+		if action.Passphrase != "" {
+			env["OPENUEM_BITLOCKER_PASSPHRASE"] = action.Passphrase
+		}
+		if action.NewPassphrase != "" {
+			env["OPENUEM_BITLOCKER_NEWPASSPHRASE"] = action.NewPassphrase
+		}
+
+		stdout, stderr, err := executeBitLockerPowerShell("$ErrorActionPreference = 'Stop'\n"+script, env)
+		if err != nil {
+			result.Success = false
+			result.Message = bitLockerErrorMessage(err, stderr)
+		} else {
+			result.Success = true
+			result.Message = strings.TrimSpace(stdout)
+			if result.Message == "" {
+				result.Message = "BitLocker action completed."
+			}
+		}
+
+		respondToBitLockerRequest(msg, result)
+	})
+
+	if err != nil {
+		return fmt.Errorf("[ERROR]: could not subscribe to agent BitLocker action, reason: %v", err)
+	}
+	return nil
+}
+
+func respondToBitLockerRequest(msg *nats.Msg, result openuem_nats.BitLockerResult) {
+	data, err := json.Marshal(result)
+	if err != nil {
+		log.Printf("[ERROR]: could not marshal BitLocker result, reason: %v", err)
+		return
+	}
+	if err := msg.Respond(data); err != nil {
+		log.Printf("[ERROR]: could not respond to BitLocker action message, reason: %v", err)
+	}
+}
