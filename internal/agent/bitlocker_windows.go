@@ -58,7 +58,7 @@ func isRemovableBitLockerDrive(drive string) (bool, error) {
 	return response[0].DriveType == 2, nil
 }
 
-func bitLockerScript(action openuem_nats.BitLockerAction) (string, error) {
+func bitLockerCommandScript(action openuem_nats.BitLockerAction) (string, error) {
 	drive := strings.ToUpper(action.Drive)
 	confirm := "-Confirm:$false"
 
@@ -97,6 +97,20 @@ Write-Output 'BitLocker passphrase has been changed.'`, drive, drive, confirm, d
 	default:
 		return "", fmt.Errorf("unsupported BitLocker action")
 	}
+}
+
+func bitLockerScript(action openuem_nats.BitLockerAction) (string, error) {
+	commandScript, err := bitLockerCommandScript(action)
+	if err != nil {
+		return "", err
+	}
+
+	drive := strings.ToUpper(action.Drive)
+	return fmt.Sprintf(`$volume = Get-BitLockerVolume -MountPoint '%s' -ErrorAction Stop
+if ($null -eq $volume) {
+	throw "Drive %s was not found or is not supported by BitLocker."
+}
+%s`, drive, drive, commandScript), nil
 }
 
 func executeBitLockerPowerShell(script string, env map[string]string) (string, string, error) {

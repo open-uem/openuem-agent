@@ -61,3 +61,15 @@ func TestBitLockerChangePassphraseAddsNewProtectorBeforeRemovingOld(t *testing.T
 		t.Fatal("new passphrase was embedded in PowerShell script")
 	}
 }
+func TestBitLockerScriptChecksVolumeExists(t *testing.T) {
+	script, err := bitLockerScript(openuem_nats.BitLockerAction{
+		Action: openuem_nats.BitLockerSuspend,
+		Drive:  "Z:",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(script, "Get-BitLockerVolume -MountPoint 'Z:' -ErrorAction Stop") {
+		t.Fatal("script does not validate that the volume exists")
+	}
+}
