@@ -90,13 +90,17 @@ Write-Output 'BitLocker auto-unlock has been enabled.'`, drive, confirm), nil
 		return fmt.Sprintf(`Disable-BitLockerAutoUnlock -MountPoint '%s' %s | Out-Null
 Write-Output 'BitLocker auto-unlock has been disabled.'`, drive, confirm), nil
 	case openuem_nats.BitLockerChangePassphrase:
-		return fmt.Sprintf(`$pass = ConvertTo-SecureString -String $env:OPENUEM_BITLOCKER_NEWPASSPHRASE -AsPlainText -Force
-$oldProtectorIds = @(Get-BitLockerVolume -MountPoint '%s' | Select-Object -ExpandProperty KeyProtector | Where-Object { $_.KeyProtectorType -eq 'Password' } | Select-Object -ExpandProperty KeyProtectorId)
-Add-BitLockerKeyProtector -MountPoint '%s' -PasswordProtector -Password $pass %s | Out-Null
-foreach ($id in $oldProtectorIds) {
-	Remove-BitLockerKeyProtector -MountPoint '%s' -KeyProtectorId $id %s | Out-Null
+		return fmt.Sprintf(`$volumeCim = Get-CimInstance -Namespace root/CIMV2/Security/MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume -Filter "DriveLetter='%s'" -ErrorAction Stop
+$protectors = Invoke-CimMethod -InputObject $volumeCim -MethodName GetKeyProtectors -Arguments @{ KeyProtectorType = 8 } -ErrorAction Stop
+$protectorId = @($protectors.VolumeKeyProtectorID)[0]
+if (-not $protectorId) {
+	throw "No password protector was found on drive %s."
 }
-Write-Output 'BitLocker passphrase has been changed.'`, drive, drive, confirm, drive, confirm), nil
+$result = Invoke-CimMethod -InputObject $volumeCim -MethodName ChangePassphrase -Arguments @{ VolumeKeyProtectorID = $protectorId; NewPassphrase = $env:OPENUEM_BITLOCKER_NEWPASSPHRASE } -ErrorAction Stop
+if ($result.ReturnValue -ne 0) {
+	throw "ChangePassphrase failed with return code $($result.ReturnValue)."
+}
+Write-Output 'BitLocker passphrase has been changed.'`, drive, drive), nil
 	default:
 		return "", fmt.Errorf("unsupported BitLocker action")
 	}

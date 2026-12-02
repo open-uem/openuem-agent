@@ -52,10 +52,8 @@ func TestBitLockerChangePassphraseAddsNewProtectorBeforeRemovingOld(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	addIndex := strings.Index(script, "Add-BitLockerKeyProtector")
-	removeIndex := strings.Index(script, "Remove-BitLockerKeyProtector")
-	if addIndex == -1 || removeIndex == -1 || addIndex > removeIndex {
-		t.Fatal("new password protector must be added before old protectors are removed")
+	if !strings.Contains(script, "ChangePassphrase") || strings.Contains(script, "Remove-BitLockerKeyProtector") {
+		t.Fatal("passphrase rotation must use the WMI ChangePassphrase method")
 	}
 	if strings.Contains(script, "new-secret-passphrase") {
 		t.Fatal("new passphrase was embedded in PowerShell script")
