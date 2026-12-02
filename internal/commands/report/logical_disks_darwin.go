@@ -86,6 +86,7 @@ func (r *Report) getLogicalDisksFromMacOS(debug bool) error {
 			myDisk.Usage = int8(du.used * 100 / (du.available + du.used))
 			myDisk.BitLockerStatus = "Unsupported"
 			myDisk.VolumeName = mountData[0]
+			myDisk.IsRemovable = isRemovableVolume(mountData[0])
 			r.LogicalDisks = append(r.LogicalDisks, myDisk)
 		}
 	}
@@ -105,4 +106,26 @@ func convertBytesToUnits(size uint64) string {
 		units = fmt.Sprintf("%d PB", size*512/1_099_511_628_000)
 	}
 	return units
+}
+
+// isRemovableVolume asks diskutil whether the device backing a mount point is
+// removable media (e.g. USB flash drives). Devices that cannot be inspected
+// are reported as non-removable.
+func isRemovableVolume(device string) bool {
+	if device == "" {
+		return false
+	}
+
+	out, err := exec.Command("diskutil", "info", device).Output()
+	if err != nil {
+		return false
+	}
+
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if strings.Contains(line, "Removable Media:") {
+			return strings.Contains(line, "Yes")
+		}
+	}
+
+	return false
 }
