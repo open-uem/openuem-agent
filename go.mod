@@ -79,4 +79,4 @@ require (
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 )
 
-replace github.com/open-uem/nats => github.com/Devority/nats v0.11.1-0.20261201191656-14754b3389e2
+replace github.com/open-uem/nats => github.com/Devority/nats v0.11.1-0.20261202152036-d74ca17a0b36

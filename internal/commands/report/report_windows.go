@@ -118,6 +118,10 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 		log.Println("[ERROR]: error retrieving monitors info")
 	}
 
+	if err := report.getGraphicsCardsInfo(debug); err != nil {
+		log.Println("[ERROR]: error retrieving graphics cards info")
+	}
+
 	if err := report.getMemorySlotsInfo(debug); err != nil {
 		log.Println("[ERROR]: error retrieving memory slots info")
 	}

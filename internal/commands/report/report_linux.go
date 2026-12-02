@@ -91,6 +91,13 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 	})
 
 	wg.Go(func() {
+		if err := report.getGraphicsCardsInfo(debug); err != nil {
+			// Retry
+			report.getGraphicsCardsInfo(debug)
+		}
+	})
+
+	wg.Go(func() {
 		if err := report.getMemorySlotsInfo(debug); err != nil {
 			// Retry
 			report.getMemorySlotsInfo(debug)
