@@ -100,10 +100,8 @@ $bitLockerVolume = Get-BitLockerVolume -MountPoint '%s' -ErrorAction Stop
 $recoveryProtectorIds = @($bitLockerVolume.KeyProtector | Where-Object { $_.KeyProtectorType -eq 'RecoveryPassword' } | Select-Object -ExpandProperty KeyProtectorId)
 $addedRecoveryProtectorId = $null
 if ($recoveryProtectorIds.Count -eq 0) {
-	$groups = 1..8 | ForEach-Object { '{0:d6}' -f (Get-Random -Maximum 1000000) }
-	$recoveryPassword = $groups -join '-'
 	$beforeRecoveryProtectorIds = @($recoveryProtectorIds)
-	Add-BitLockerKeyProtector -MountPoint '%s' -RecoveryPasswordProtector -RecoveryPassword $recoveryPassword -Confirm:$false -ErrorAction Stop | Out-Null
+	Add-BitLockerKeyProtector -MountPoint '%s' -RecoveryPasswordProtector -Confirm:$false -ErrorAction Stop | Out-Null
 	$afterRecoveryProtectorIds = @((Get-BitLockerVolume -MountPoint '%s' -ErrorAction Stop).KeyProtector | Where-Object { $_.KeyProtectorType -eq 'RecoveryPassword' } | Select-Object -ExpandProperty KeyProtectorId)
 	$addedRecoveryProtectorId = @($afterRecoveryProtectorIds | Where-Object { $beforeRecoveryProtectorIds -notcontains $_ })[0]
 }
@@ -275,7 +273,7 @@ func (a *Agent) BitLockerSubscribe() error {
 			env["OPENUEM_BITLOCKER_NEWPASSPHRASE"] = action.NewPassphrase
 		}
 
-		stdout, stderr, err := executeBitLockerPowerShell("$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\n"+script, env)
+		stdout, stderr, err := executeBitLockerPowerShell("$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\n$WarningPreference = 'SilentlyContinue'\n"+script, env)
 		if err != nil || strings.TrimSpace(stderr) != "" {
 			result.Success = false
 			result.Message = bitLockerErrorMessage(err, stderr)
