@@ -87,6 +87,13 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 	})
 
 	wg.Go(func() {
+		if err := report.getLoggedOnUsersInfo(debug); err != nil {
+			// Retry
+			report.getLoggedOnUsersInfo(debug)
+		}
+	})
+
+	wg.Go(func() {
 		if err := report.getPrintersInfo(debug); err != nil {
 			// Retry
 			report.getPrintersInfo(debug)

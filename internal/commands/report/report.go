@@ -32,6 +32,7 @@ func (r *Report) Print() {
 	r.logPhysicalDisks()
 	r.logLogicalDisks()
 	r.logMonitors()
+	r.logLoggedOnUsers()
 	r.logPrinters()
 	r.logShares()
 	r.logAntivirus()
