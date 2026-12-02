@@ -116,7 +116,7 @@ func bitLockerScript(action openuem_nats.BitLockerAction) (string, error) {
 	}
 %s
 } catch {
-	Write-Error $_.Exception.Message
+	[Console]::Error.WriteLine($_.Exception.Message)
 	exit 1
 }`, drive, drive, commandScript), nil
 }
@@ -240,7 +240,7 @@ func (a *Agent) BitLockerSubscribe() error {
 			env["OPENUEM_BITLOCKER_NEWPASSPHRASE"] = action.NewPassphrase
 		}
 
-		stdout, stderr, err := executeBitLockerPowerShell("$ErrorActionPreference = 'Stop'\n"+script, env)
+		stdout, stderr, err := executeBitLockerPowerShell("$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\n"+script, env)
 		if err != nil || strings.TrimSpace(stderr) != "" {
 			result.Success = false
 			result.Message = bitLockerErrorMessage(err, stderr)
