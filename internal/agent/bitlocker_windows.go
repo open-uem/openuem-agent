@@ -4,6 +4,7 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 	openuem_nats "github.com/open-uem/nats"
+	"github.com/open-uem/openuem-agent/internal/commands/report"
 )
 
 var bitLockerDriveRegex = regexp.MustCompile(`^[A-Za-z]:$`)
@@ -35,6 +37,25 @@ func validBitLockerAction(action string) bool {
 	default:
 		return false
 	}
+}
+
+type bitLockerLogicalDisk struct {
+	DriveType uint32
+}
+
+func isRemovableBitLockerDrive(drive string) (bool, error) {
+	namespace := `root\cimv2`
+	query := fmt.Sprintf("SELECT DriveType FROM Win32_LogicalDisk WHERE DeviceID = '%s'", drive)
+	response := []bitLockerLogicalDisk{}
+
+	if err := report.WMIQueryWithContext(context.Background(), query, &response, namespace); err != nil {
+		return false, err
+	}
+	if len(response) != 1 {
+		return false, fmt.Errorf("drive %s was not found", drive)
+	}
+
+	return response[0].DriveType == 2, nil
 }
 
 func bitLockerScript(action openuem_nats.BitLockerAction) (string, error) {
@@ -155,6 +176,22 @@ func (a *Agent) BitLockerSubscribe() error {
 			result.Message = "new passphrase must contain at least 8 characters"
 			respondToBitLockerRequest(msg, result)
 			return
+		}
+
+		if action.Action == openuem_nats.BitLockerEncrypt && action.Passphrase == "" {
+			isRemovable, err := isRemovableBitLockerDrive(action.Drive)
+			if err != nil {
+				result.Success = false
+				result.Message = fmt.Sprintf("could not inspect drive type: %v", err)
+				respondToBitLockerRequest(msg, result)
+				return
+			}
+			if isRemovable {
+				result.Success = false
+				result.Message = "passphrase is required for removable drives"
+				respondToBitLockerRequest(msg, result)
+				return
+			}
 		}
 
 		script, err := bitLockerScript(action)

@@ -1,0 +1,63 @@
+//go:build windows
+
+package agent
+
+import (
+	"strings"
+	"testing"
+
+	openuem_nats "github.com/open-uem/nats"
+)
+
+func TestBitLockerDriveValidation(t *testing.T) {
+	valid := []string{"C:", "d:", "Z:"}
+	for _, drive := range valid {
+		if !validBitLockerDrive(drive) {
+			t.Fatalf("expected %s to be valid", drive)
+		}
+	}
+
+	invalid := []string{"", "C", "C:\\", "C:/", "1:", "CC:", "C:'", "../C:"}
+	for _, drive := range invalid {
+		if validBitLockerDrive(drive) {
+			t.Fatalf("expected %s to be invalid", drive)
+		}
+	}
+}
+
+func TestBitLockerScriptDoesNotEmbedPassphrase(t *testing.T) {
+	secret := "super-secret-passphrase"
+	script, err := bitLockerScript(openuem_nats.BitLockerAction{
+		Action:     openuem_nats.BitLockerEncrypt,
+		Drive:      "D:",
+		Passphrase: secret,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(script, secret) {
+		t.Fatal("passphrase was embedded in PowerShell script")
+	}
+	if !strings.Contains(script, "OPENUEM_BITLOCKER_PASSPHRASE") {
+		t.Fatal("passphrase was not read from child process environment")
+	}
+}
+
+func TestBitLockerChangePassphraseAddsNewProtectorBeforeRemovingOld(t *testing.T) {
+	script, err := bitLockerScript(openuem_nats.BitLockerAction{
+		Action:        openuem_nats.BitLockerChangePassphrase,
+		Drive:         "D:",
+		NewPassphrase: "new-secret-passphrase",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addIndex := strings.Index(script, "Add-BitLockerKeyProtector")
+	removeIndex := strings.Index(script, "Remove-BitLockerKeyProtector")
+	if addIndex == -1 || removeIndex == -1 || addIndex > removeIndex {
+		t.Fatal("new password protector must be added before old protectors are removed")
+	}
+	if strings.Contains(script, "new-secret-passphrase") {
+		t.Fatal("new passphrase was embedded in PowerShell script")
+	}
+}
