@@ -91,6 +91,13 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 	})
 
 	wg.Go(func() {
+		if err := report.getGraphicsCardsInfo(debug); err != nil {
+			// Retry
+			report.getGraphicsCardsInfo(debug)
+		}
+	})
+
+	wg.Go(func() {
 		if err := report.getMemorySlotsInfo(debug); err != nil {
 			// Retry
 			report.getMemorySlotsInfo(debug)
@@ -115,6 +122,20 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 		if err := report.getAntivirusInfo(); err != nil {
 			// Retry
 			report.getAntivirusInfo()
+		}
+	})
+
+	wg.Go(func() {
+		if err := report.getFirewallInfo(); err != nil {
+			// Retry
+			report.getFirewallInfo()
+		}
+	})
+
+	wg.Go(func() {
+		if err := report.getTPMInfo(); err != nil {
+			// Retry
+			report.getTPMInfo()
 		}
 	})
 
@@ -184,6 +205,10 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 	})
 
 	wg.Wait()
+
+	if err := report.getWANAddress(); err != nil {
+		log.Printf("[INFO]: could not get WAN address: %v", err)
+	}
 
 	// These tasks can affect previous tasks
 	if err := report.getSystemUpdateInfo(); err != nil {

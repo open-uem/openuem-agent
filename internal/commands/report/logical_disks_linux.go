@@ -5,6 +5,8 @@ package report
 import (
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/moby/sys/mountinfo"
@@ -58,6 +60,7 @@ func (r *Report) getLogicalDisksFromLinux(debug bool) error {
 			myDisk.Usage = int8(100 - (availableSize * 100 / totalSize))
 			myDisk.BitLockerStatus = "Unsupported"
 			myDisk.VolumeName = m.Source
+			myDisk.IsRemovable = isRemovableDevice(m.Source)
 			r.LogicalDisks = append(r.LogicalDisks, myDisk)
 		}
 	}
@@ -77,4 +80,38 @@ func convertBytesToUnits(size uint64) string {
 		units = fmt.Sprintf("%d PB", size/1_099_511_628_000)
 	}
 	return units
+}
+
+// isRemovableDevice reports whether the block device backing a mount source
+// is removable, according to the kernel sysfs interface. The source can be a
+// partition (e.g. /dev/sda1, /dev/nvme0n1p1, /dev/mmcblk0p1) so we resolve the
+// parent block device through /sys/class/block symlinks before reading the
+// removable attribute. Unknown devices (device mapper, network mounts, ...)
+// are reported as non-removable.
+func isRemovableDevice(source string) bool {
+	if !strings.HasPrefix(source, "/dev/") {
+		return false
+	}
+
+	devName := strings.TrimPrefix(source, "/dev/")
+
+	// Resolve the partition to its parent block device if possible
+	sysfsPath := filepath.Join("/sys/class/block", devName)
+	if resolved, err := filepath.EvalSymlinks(sysfsPath); err == nil {
+		// A partition sysfs path contains the parent block device path
+		// e.g. /sys/devices/.../block/sda/sda1 -> parent is sda
+		parent := filepath.Dir(resolved)
+		if _, err := os.Stat(filepath.Join(parent, "removable")); err == nil {
+			sysfsPath = parent
+		} else {
+			sysfsPath = resolved
+		}
+	}
+
+	data, err := os.ReadFile(filepath.Join(sysfsPath, "removable"))
+	if err != nil {
+		return false
+	}
+
+	return strings.TrimSpace(string(data)) == "1"
 }
