@@ -19,6 +19,12 @@ type biosInfo struct {
 	SerialNumber string
 }
 
+type baseboardInfo struct {
+	Manufacturer string
+	Product      string
+	SerialNumber string
+}
+
 type processorInfo struct {
 	Architecture  uint32
 	Name          string
@@ -44,6 +50,12 @@ func (r *Report) getComputerInfo(debug bool) error {
 		return err
 	} else {
 		log.Printf("[INFO]: serial number info has been retrieved from WMI Win32_Bios")
+	}
+
+	if err := r.applyBaseboardFallback(); err != nil {
+		log.Printf("[INFO]: baseboard fallback information is not available: %v", err)
+	} else {
+		log.Printf("[INFO]: baseboard fallback info has been retrieved from WMI Win32_BaseBoard")
 	}
 
 	if debug {
@@ -78,11 +90,11 @@ func (r *Report) getComputerSystemInfo() error {
 
 	v := &computerDst[0]
 	r.Computer.Manufacturer = "Unknown"
-	if v.Manufacturer != "System manufacturer" {
+	if !isGenericSystemValue(v.Manufacturer) {
 		r.Computer.Manufacturer = strings.TrimSpace(v.Manufacturer)
 	}
 	r.Computer.Model = "Unknown"
-	if v.Model != "System Product Name" {
+	if !isGenericSystemValue(v.Model) {
 		r.Computer.Model = strings.TrimSpace(v.Model)
 	}
 	r.Computer.Memory = v.TotalPhysicalMemory / 1024 / 1024
@@ -108,10 +120,46 @@ func (r *Report) getSerialNumber() error {
 
 	v := &serialDst[0]
 	r.Computer.Serial = "Unknown"
-	if v.SerialNumber != "System Serial Number" {
+	if !isGenericSystemValue(v.SerialNumber) {
 		r.Computer.Serial = strings.TrimSpace(v.SerialNumber)
 	}
 	return nil
+}
+
+func (r *Report) applyBaseboardFallback() error {
+	var baseboardDst []baseboardInfo
+	namespace := `root\cimv2`
+	qBaseboard := "SELECT Manufacturer, Product, SerialNumber FROM Win32_BaseBoard"
+
+	ctx := context.Background()
+	err := WMIQueryWithContext(ctx, qBaseboard, &baseboardDst, namespace)
+	if err != nil {
+		return err
+	}
+
+	if len(baseboardDst) < 1 {
+		return fmt.Errorf("got wrong baseboard result set")
+	}
+
+	v := &baseboardDst[0]
+	if isGenericSystemValue(r.Computer.Manufacturer) && !isGenericSystemValue(v.Manufacturer) {
+		r.Computer.Manufacturer = strings.TrimSpace(v.Manufacturer)
+	}
+	if isGenericSystemValue(r.Computer.Model) && !isGenericSystemValue(v.Product) {
+		r.Computer.Model = strings.TrimSpace(v.Product)
+	}
+	if isGenericSystemValue(r.Computer.Serial) && !isGenericSystemValue(v.SerialNumber) {
+		r.Computer.Serial = strings.TrimSpace(v.SerialNumber)
+	}
+	return nil
+}
+
+func isGenericSystemValue(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "unknown", "system manufacturer", "system product name", "system serial number", "to be filled by o.e.m.", "default string", "none":
+		return true
+	}
+	return false
 }
 
 func (r *Report) getProcessorInfo() error {
