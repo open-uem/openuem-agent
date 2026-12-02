@@ -43,7 +43,7 @@ func TestBitLockerScriptDoesNotEmbedPassphrase(t *testing.T) {
 	}
 }
 
-func TestBitLockerChangePassphraseAddsNewProtectorBeforeRemovingOld(t *testing.T) {
+func TestBitLockerChangePassphraseUsesWMIAndTemporaryRecoveryProtector(t *testing.T) {
 	script, err := bitLockerScript(openuem_nats.BitLockerAction{
 		Action:        openuem_nats.BitLockerChangePassphrase,
 		Drive:         "D:",
@@ -52,8 +52,11 @@ func TestBitLockerChangePassphraseAddsNewProtectorBeforeRemovingOld(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(script, "ChangePassphrase") || strings.Contains(script, "Remove-BitLockerKeyProtector") {
+	if !strings.Contains(script, "ChangePassphrase") {
 		t.Fatal("passphrase rotation must use the WMI ChangePassphrase method")
+	}
+	if !strings.Contains(script, "-RecoveryPasswordProtector") || !strings.Contains(script, "Remove-BitLockerKeyProtector") {
+		t.Fatal("passphrase rotation does not manage the temporary recovery protector required by BitLocker")
 	}
 	if strings.Contains(script, "new-secret-passphrase") {
 		t.Fatal("new passphrase was embedded in PowerShell script")

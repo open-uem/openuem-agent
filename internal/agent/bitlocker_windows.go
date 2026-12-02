@@ -96,11 +96,42 @@ $protectorId = @($protectors.VolumeKeyProtectorID)[0]
 if (-not $protectorId) {
 	throw "No password protector was found on drive %s."
 }
-$result = Invoke-CimMethod -InputObject $volumeCim -MethodName ChangePassphrase -Arguments @{ VolumeKeyProtectorID = $protectorId; NewPassphrase = $env:OPENUEM_BITLOCKER_NEWPASSPHRASE } -ErrorAction Stop
-if ($result.ReturnValue -ne 0) {
-	throw "ChangePassphrase failed with return code $($result.ReturnValue)."
+$bitLockerVolume = Get-BitLockerVolume -MountPoint '%s' -ErrorAction Stop
+$recoveryProtectorIds = @($bitLockerVolume.KeyProtector | Where-Object { $_.KeyProtectorType -eq 'RecoveryPassword' } | Select-Object -ExpandProperty KeyProtectorId)
+$addedRecoveryProtectorId = $null
+if ($recoveryProtectorIds.Count -eq 0) {
+	$groups = 1..8 | ForEach-Object { '{0:d6}' -f (Get-Random -Maximum 1000000) }
+	$recoveryPassword = $groups -join '-'
+	$beforeRecoveryProtectorIds = @($recoveryProtectorIds)
+	Add-BitLockerKeyProtector -MountPoint '%s' -RecoveryPasswordProtector -RecoveryPassword $recoveryPassword -Confirm:$false -ErrorAction Stop | Out-Null
+	$afterRecoveryProtectorIds = @((Get-BitLockerVolume -MountPoint '%s' -ErrorAction Stop).KeyProtector | Where-Object { $_.KeyProtectorType -eq 'RecoveryPassword' } | Select-Object -ExpandProperty KeyProtectorId)
+	$addedRecoveryProtectorId = @($afterRecoveryProtectorIds | Where-Object { $beforeRecoveryProtectorIds -notcontains $_ })[0]
 }
-Write-Output 'BitLocker passphrase has been changed.'`, drive, drive), nil
+$rotationError = $null
+try {
+	$result = Invoke-CimMethod -InputObject $volumeCim -MethodName ChangePassphrase -Arguments @{ VolumeKeyProtectorID = $protectorId; NewPassphrase = $env:OPENUEM_BITLOCKER_NEWPASSPHRASE } -ErrorAction Stop
+	if ($result.ReturnValue -ne 0) {
+		throw "ChangePassphrase failed with return code $($result.ReturnValue)."
+	}
+} catch {
+	$rotationError = $_
+}
+$cleanupError = $null
+if ($addedRecoveryProtectorId) {
+	try {
+		Remove-BitLockerKeyProtector -MountPoint '%s' -KeyProtectorId $addedRecoveryProtectorId -Confirm:$false -ErrorAction Stop | Out-Null
+	} catch {
+		$cleanupError = $_
+	}
+}
+if ($rotationError) {
+	throw $rotationError.Exception.Message
+}
+if ($cleanupError) {
+	Write-Output 'BitLocker passphrase has been changed, but the temporary recovery protector could not be removed.'
+} else {
+	Write-Output 'BitLocker passphrase has been changed.'
+}`, drive, drive, drive, drive, drive, drive), nil
 	default:
 		return "", fmt.Errorf("unsupported BitLocker action")
 	}
