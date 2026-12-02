@@ -118,6 +118,10 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 		log.Println("[ERROR]: error retrieving monitors info")
 	}
 
+	if err := report.getGraphicsCardsInfo(debug); err != nil {
+		log.Println("[ERROR]: error retrieving graphics cards info")
+	}
+
 	if err := report.getMemorySlotsInfo(debug); err != nil {
 		log.Println("[ERROR]: error retrieving memory slots info")
 	}
@@ -132,6 +136,14 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 
 	if err := report.getAntivirusInfo(debug); err != nil {
 		log.Println("[ERROR]: error retrieving antivirus info")
+	}
+
+	if err := report.getFirewallInfo(debug); err != nil {
+		log.Println("[ERROR]: error retrieving firewall info")
+	}
+
+	if err := report.getTPMInfo(debug); err != nil {
+		log.Println("[ERROR]: error retrieving TPM info")
 	}
 
 	if err := report.getNetworkAdaptersInfo(debug); err != nil {
@@ -185,6 +197,10 @@ func RunReport(agentId string, enabled, debug bool, vncProxyPort, sftpPort, ipAd
 	})
 
 	wg.Wait()
+
+	if err := report.getWANAddress(); err != nil {
+		log.Printf("[INFO]: could not get WAN address: %v", err)
+	}
 
 	// These tasks can affect previous tasks
 	if err := report.getSystemUpdateInfo(debug); err != nil {

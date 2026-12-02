@@ -678,6 +678,11 @@ func (a *Agent) SubscribeToNATSSubjects() {
 		log.Printf("[ERROR]: %v\n", err)
 	}
 
+	err = a.BitLockerSubscribe()
+	if err != nil {
+		log.Printf("[ERROR]: %v\n", err)
+	}
+
 	err = a.AgentSettingsSubscribe()
 	if err != nil {
 		log.Printf("[ERROR]: %v\n", err)

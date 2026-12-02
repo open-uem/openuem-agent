@@ -45,6 +45,9 @@ func (r *Report) getLogicalDisksFromWMI(debug bool) error {
 			if debug {
 				log.Println("[DEBUG]: logical disk info started for: ", myDisk.Label)
 			}
+			// Win32_LogicalDisk DriveType: 0=Unknown, 1=No Root Directory, 2=Removable Disk,
+			// 3=Local Disk, 4=Network Drive, 5=Compact Disc, 6=RAM Disk
+			myDisk.IsRemovable = v.DriveType == 2
 			myDisk.Usage = int8(100 - (v.FreeSpace * 100 / v.Size))
 			myDisk.Filesystem = strings.TrimSpace(v.FileSystem)
 			myDisk.VolumeName = strings.TrimSpace(v.VolumeName)
