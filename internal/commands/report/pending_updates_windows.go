@@ -76,6 +76,23 @@ func pendingUpdateFromDispatch(item *ole.IDispatch) (u openuem_nats.PendingUpdat
 		v.Clear()
 	}
 
+	// The UpdateID and RevisionNumber uniquely identify the update revision
+	// and are needed to target it for a remote installation
+	if v, err := oleutil.GetProperty(item, "Identity"); err == nil {
+		identity := variantToDispatch(v)
+		if identity != nil {
+			if iv, err := oleutil.GetProperty(identity, "UpdateID"); err == nil {
+				u.UpdateID = iv.ToString()
+				iv.Clear()
+			}
+			if rv, err := oleutil.GetProperty(identity, "RevisionNumber"); err == nil {
+				u.RevisionNumber = int(rv.Val)
+				rv.Clear()
+			}
+		}
+		v.Clear()
+	}
+
 	return u
 }
 
