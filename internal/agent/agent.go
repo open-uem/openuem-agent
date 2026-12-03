@@ -677,6 +677,15 @@ func (a *Agent) SubscribeToNATSSubjects() {
 	if err != nil {
 		log.Printf("[ERROR]: %v\n", err)
 	}
+	err = a.WindowsUpdateScanSubscribe()
+	if err != nil {
+		log.Printf("[ERROR]: %v\n", err)
+	}
+
+	err = a.WindowsUpdateInstallSubscribe()
+	if err != nil {
+		log.Printf("[ERROR]: %v\n", err)
+	}
 
 	err = a.AgentSettingsSubscribe()
 	if err != nil {
