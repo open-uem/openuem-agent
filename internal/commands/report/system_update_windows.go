@@ -189,6 +189,20 @@ func (r *Report) getPendingUpdates() error {
 	}
 
 	r.SystemUpdate.PendingUpdates = countVariant.Val > 0
+
+	// Ask the WU API whether a reboot is pending to complete a previous installation
+	sysUnknown, err := oleutil.CreateObject("Microsoft.Update.SystemInfo")
+	if err == nil {
+		defer sysUnknown.Release()
+		sysinfo, err := sysUnknown.QueryInterface(ole.IID_IDispatch)
+		if err == nil {
+			defer sysinfo.Release()
+			rebootVariant, err := oleutil.GetProperty(sysinfo, "RebootRequired")
+			if err == nil {
+				r.SystemUpdate.RebootRequired = rebootVariant.Val != 0
+			}
+		}
+	}
 	return nil
 }
 
