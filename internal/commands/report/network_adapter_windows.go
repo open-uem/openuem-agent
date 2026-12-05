@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"strings"
 	"time"
 
@@ -106,13 +107,7 @@ func (r *Report) getNetworkAdaptersFromWMI() error {
 			}
 			config := &networkAdapterDst[0]
 
-			if len(config.IPAddress) > 0 {
-				myNetworkAdapter.Addresses = config.IPAddress[0]
-			}
-
-			if len(config.IPSubnet) > 0 {
-				myNetworkAdapter.Subnet = config.IPSubnet[0]
-			}
+			myNetworkAdapter.Addresses, myNetworkAdapter.Subnet = selectPreferredIPConfig(config.IPAddress, config.IPSubnet)
 
 			myNetworkAdapter.DefaultGateway = strings.Join(config.DefaultIPGateway, ", ")
 			myNetworkAdapter.DNSServers = strings.Join(config.DNSServerSearchOrder, ", ")
@@ -142,6 +137,36 @@ func (r *Report) getNetworkAdaptersFromWMI() error {
 	}
 
 	return nil
+}
+
+func selectPreferredIPConfig(addresses, subnets []string) (string, string) {
+	for i, address := range addresses {
+		ip := net.ParseIP(address)
+		if ip == nil || ip.To4() == nil || !ip.IsGlobalUnicast() {
+			continue
+		}
+		return address, subnetAt(subnets, i)
+	}
+
+	for i, address := range addresses {
+		ip := net.ParseIP(address)
+		if ip == nil || ip.To4() != nil || !ip.IsGlobalUnicast() {
+			continue
+		}
+		return address, subnetAt(subnets, i)
+	}
+
+	if len(addresses) == 0 {
+		return "", ""
+	}
+	return addresses[0], subnetAt(subnets, 0)
+}
+
+func subnetAt(subnets []string, index int) string {
+	if index >= len(subnets) {
+		return ""
+	}
+	return subnets[index]
 }
 
 func getDefaultRouteInterfaceIndex(adapters []networkAdapterWithInterfaceIndex) (uint32, bool, error) {

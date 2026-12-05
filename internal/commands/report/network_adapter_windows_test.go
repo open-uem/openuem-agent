@@ -57,3 +57,59 @@ func TestMovePreferredNetworkAdapterFirstKeepsUnknownOrder(t *testing.T) {
 		t.Fatalf("expected adapter order to remain unchanged, got %d", adapters[0].interfaceIndex)
 	}
 }
+
+func TestSelectPreferredIPConfigPrefersIPv4WhenIPv6IsFirst(t *testing.T) {
+	address, subnet := selectPreferredIPConfig(
+		[]string{"fe80::77ab:7a33:6329:a54e", "192.168.88.20"},
+		[]string{"64", "255.255.255.0"},
+	)
+
+	if address != "192.168.88.20" {
+		t.Fatalf("expected IPv4 address to be preferred, got %q", address)
+	}
+	if subnet != "255.255.255.0" {
+		t.Fatalf("expected matching IPv4 subnet, got %q", subnet)
+	}
+}
+
+func TestSelectPreferredIPConfigSkipsLinkLocalIPv4WhenUsableIPv4Exists(t *testing.T) {
+	address, subnet := selectPreferredIPConfig(
+		[]string{"169.254.10.20", "192.168.88.20"},
+		[]string{"255.255.0.0", "255.255.255.0"},
+	)
+
+	if address != "192.168.88.20" {
+		t.Fatalf("expected usable IPv4 address to be preferred, got %q", address)
+	}
+	if subnet != "255.255.255.0" {
+		t.Fatalf("expected matching IPv4 subnet, got %q", subnet)
+	}
+}
+
+func TestSelectPreferredIPConfigPrefersGlobalIPv6WhenNoUsableIPv4Exists(t *testing.T) {
+	address, subnet := selectPreferredIPConfig(
+		[]string{"fe80::77ab:7a33:6329:a54e", "2001:db8::20"},
+		[]string{"64", "64"},
+	)
+
+	if address != "2001:db8::20" {
+		t.Fatalf("expected global IPv6 address to be preferred, got %q", address)
+	}
+	if subnet != "64" {
+		t.Fatalf("expected matching IPv6 subnet, got %q", subnet)
+	}
+}
+
+func TestSelectPreferredIPConfigFallsBackToFirstWMIEntryWithoutUsableUnicast(t *testing.T) {
+	address, subnet := selectPreferredIPConfig(
+		[]string{"fe80::77ab:7a33:6329:a54e"},
+		[]string{"64"},
+	)
+
+	if address != "fe80::77ab:7a33:6329:a54e" {
+		t.Fatalf("expected first WMI address fallback, got %q", address)
+	}
+	if subnet != "64" {
+		t.Fatalf("expected first WMI subnet fallback, got %q", subnet)
+	}
+}
