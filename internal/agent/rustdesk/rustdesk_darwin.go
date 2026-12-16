@@ -4,6 +4,7 @@ package rustdesk
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -134,8 +135,7 @@ func (cfg *RustDeskConfig) GetRustDeskID() (string, error) {
 		}
 	}
 
-	id := strings.TrimSpace(string(out))
-	_, err = strconv.Atoi(id)
+	id, err := parseRustDeskID(out)
 	if err != nil {
 		log.Printf("[ERROR]: RustDesk ID is not a number, reason: %v", err)
 		return "", err
@@ -349,8 +349,9 @@ func (cfg *RustDeskConfig) SetRustDeskPassword(config []byte) error {
 		return err
 	}
 
-	if strings.TrimSpace(string(out)) != "Done!" {
-		log.Printf("[ERROR]: could not change RustDesk password, reason: %s", string(out))
+	if !rustDeskPasswordOutputSucceeded(out) {
+		err := fmt.Errorf("could not change RustDesk password, output: %s", strings.TrimSpace(string(out)))
+		log.Printf("[ERROR]: %v", err)
 		return err
 	}
 
