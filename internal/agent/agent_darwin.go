@@ -499,9 +499,11 @@ func (a *Agent) ProcessProfileResponse(msg *nats.Msg, force bool) {
 		log.Println("[DEBUG]: ansiblecfg.profile response unmarshalled")
 	}
 
+	var ansiblePrereqErr error
 	if len(profiles) > 0 {
-		if err := a.InstallCommunityGeneralCollection(); err != nil {
-			log.Printf("[ERROR]: could not install ansible community general collection, reason: %v", err)
+		ansiblePrereqErr = a.InstallRequiredAnsibleCollections()
+		if ansiblePrereqErr != nil {
+			log.Printf("[ERROR]: could not install required Ansible collections, reason: %v", ansiblePrereqErr)
 		}
 	}
 
@@ -543,10 +545,17 @@ func (a *Agent) ProcessProfileResponse(msg *nats.Msg, force bool) {
 				log.Println("[DEBUG]: we're going to apply the configuration")
 			}
 
-			tasks, err := a.ApplyConfiguration(p.ProfileID, cfg, taskControl, taskControlPath)
+			var tasks []openuem_nats.TaskReport
+			if ansiblePrereqErr != nil {
+				err = ansiblePrereqErr
+			} else {
+				tasks, err = a.ApplyConfiguration(p.ProfileID, cfg, taskControl, taskControlPath)
+			}
 			if err != nil {
 				log.Println("[ERROR]: could not apply YAML configuration file with Ansible")
+				profileReport.Success = false
 				profileReport.Error = err.Error()
+				errData = err.Error()
 			}
 
 			for _, t := range tasks {
@@ -682,6 +691,7 @@ func (a *Agent) ApplyConfiguration(profileID int, config []byte, taskControl *ds
 	log.Printf("[INFO]: received a request to apply profile %d", profileID)
 
 	buff := new(bytes.Buffer)
+	stderrBuff := new(bytes.Buffer)
 
 	ansiblePlaybookOptions := &playbook.AnsiblePlaybookOptions{
 		Connection: "local",
@@ -708,6 +718,7 @@ func (a *Agent) ApplyConfiguration(profileID int, config []byte, taskControl *ds
 				execute.WithCmd(playbookCmd),
 				execute.WithErrorEnrich(playbook.NewAnsiblePlaybookErrorEnrich()),
 				execute.WithWrite(io.Writer(buff)),
+				execute.WithWriteError(io.Writer(stderrBuff)),
 			),
 		),
 	)
@@ -715,8 +726,8 @@ func (a *Agent) ApplyConfiguration(profileID int, config []byte, taskControl *ds
 	executeErr := exec.Execute(context.TODO())
 
 	// Generate the report
-	res, err := results.ParseJSONResultsStream(io.Reader(buff))
-	if err == nil {
+	res, parseErr := results.ParseJSONResultsStream(io.Reader(buff))
+	if parseErr == nil {
 		for _, p := range res.Plays {
 			for _, t := range p.Tasks {
 				// skip the gathering facts task
@@ -742,11 +753,11 @@ func (a *Agent) ApplyConfiguration(profileID int, config []byte, taskControl *ds
 				}
 			}
 		}
-	} else {
-		if executeErr != nil {
-			log.Printf("[INFO]: an error was found executing the Ansible playbook, reason: %v", err)
-			return nil, err
-		}
+	}
+
+	if err := ansibleExecutionError(executeErr, parseErr, stderrBuff.String(), len(tasks)); err != nil {
+		log.Printf("[INFO]: an error was found executing the Ansible playbook, reason: %v", err)
+		return nil, err
 	}
 
 	log.Printf("[INFO]: an Ansible playbook was run for profile %d", profileID)
@@ -765,7 +776,8 @@ func CreatePlaybooksFolder() (string, error) {
 	return folder, os.MkdirAll(folder, 0660)
 }
 
-func (a *Agent) InstallCommunityGeneralCollection() error {
+func (a *Agent) InstallRequiredAnsibleCollections() error {
+	requiredCollections := []string{"community.general", "ansible.posix"}
 
 	galaxyCommand := ""
 	if runtime.GOARCH == "amd64" {
@@ -774,79 +786,66 @@ func (a *Agent) InstallCommunityGeneralCollection() error {
 		galaxyCommand = "/opt/homebrew/bin/ansible-galaxy"
 	}
 
-	// check if general collection exists
-	cmd := exec.Command(galaxyCommand, "collection", "list", "community.general")
+	cmd := exec.Command(galaxyCommand, "collection", "list")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		log.Printf("[ERROR]: could not check if community.general collection is available, reason: %v", err)
+		return fmt.Errorf("could not check installed Ansible collections: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+
+	missing := missingAnsibleCollections(string(out), requiredCollections)
+	if len(missing) == 0 {
+		return nil
+	}
+
+	ansibleFolder, err := CreatePlaybooksFolder()
+	if err != nil {
+		log.Printf("[ERROR]: could not create playbooks folder %v", err)
 		return err
 	}
 
-	if string(out) == "" {
-		var galaxyInstallCollectionCmd *galaxy.AnsibleGalaxyCollectionInstallCmd
+	pbFile, err := os.CreateTemp(ansibleFolder, "*.yml")
+	if err != nil {
+		log.Printf("[ERROR]: could not create playbook file %v", err)
+		return err
+	}
 
-		ansibleFolder, err := CreatePlaybooksFolder()
-		if err != nil {
-			log.Printf("[ERROR]: could not create playbooks folder %v", err)
-			return err
+	requirements := "---\n\ncollections:\n"
+	for _, collection := range missing {
+		requirements += "- name: " + collection + "\n"
+	}
+
+	_, err = pbFile.WriteString(requirements)
+	if err != nil {
+		log.Printf("[ERROR]: could not write start of playbook to file %v", err)
+		return err
+	}
+
+	if err := pbFile.Close(); err != nil {
+		log.Printf("[ERROR]: could not close playbook file %v", err)
+		return err
+	}
+
+	defer func() {
+		if err := os.Remove(pbFile.Name()); err != nil {
+			log.Printf("[INFO]: could not remove playbook to install required Ansible collections")
 		}
+	}()
 
-		pbFile, err := os.CreateTemp(ansibleFolder, "*.yml")
-		if err != nil {
-			log.Printf("[ERROR]: could not create playbook file %v", err)
-			return err
-		}
+	galaxyInstallCollectionCmd := galaxy.NewAnsibleGalaxyCollectionInstallCmd(
+		galaxy.WithGalaxyCollectionInstallOptions(&galaxy.AnsibleGalaxyCollectionInstallOptions{
+			Force:            true,
+			Upgrade:          true,
+			RequirementsFile: pbFile.Name(),
+		}),
+		galaxy.WithBinary(galaxyCommand),
+	)
 
-		_, err = pbFile.WriteString("---\n\ncollections:\n- name: community.general")
-		if err != nil {
-			log.Printf("[ERROR]: could not write start of playbook to file %v", err)
-			return err
-		}
+	galaxyInstallCollectionExec := execute.NewDefaultExecute(
+		execute.WithCmd(galaxyInstallCollectionCmd),
+	)
 
-		if err := pbFile.Close(); err != nil {
-			log.Printf("[ERROR]: could not close playbook file %v", err)
-			return err
-		}
-
-		defer func() {
-			if err := os.Remove(pbFile.Name()); err != nil {
-				log.Printf("[INFO]: could not remove playbook to install the general collection")
-			}
-		}()
-
-		if !a.Config.Debug {
-			defer func() {
-				if err := os.Remove(pbFile.Name()); err != nil {
-					log.Printf("[ERROR]: could not delete playbook file %v", err)
-				}
-			}()
-		}
-
-		if runtime.GOARCH == "amd64" {
-			galaxyInstallCollectionCmd = galaxy.NewAnsibleGalaxyCollectionInstallCmd(
-				galaxy.WithGalaxyCollectionInstallOptions(&galaxy.AnsibleGalaxyCollectionInstallOptions{
-					Force:            true,
-					Upgrade:          true,
-					RequirementsFile: pbFile.Name(),
-				}),
-				galaxy.WithBinary("/usr/local/bin/ansible-galaxy"),
-			)
-		} else {
-			galaxyInstallCollectionCmd = galaxy.NewAnsibleGalaxyCollectionInstallCmd(
-				galaxy.WithGalaxyCollectionInstallOptions(&galaxy.AnsibleGalaxyCollectionInstallOptions{
-					Force:            true,
-					Upgrade:          true,
-					RequirementsFile: pbFile.Name(),
-				}),
-				galaxy.WithBinary("/opt/homebrew/bin/ansible-galaxy"),
-			)
-		}
-
-		galaxyInstallCollectionExec := execute.NewDefaultExecute(
-			execute.WithCmd(galaxyInstallCollectionCmd),
-		)
-
-		return workflow.NewWorkflowExecute(galaxyInstallCollectionExec).WithTrace().Execute(context.TODO())
+	if err := workflow.NewWorkflowExecute(galaxyInstallCollectionExec).WithTrace().Execute(context.TODO()); err != nil {
+		return fmt.Errorf("could not install required Ansible collections %s: %w", strings.Join(missing, ", "), err)
 	}
 
 	return nil
