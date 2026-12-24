@@ -7,7 +7,6 @@ import (
 	"runtime/debug"
 	"time"
 
-	wu "github.com/ceshihao/windowsupdate"
 	"github.com/go-ole/go-ole"
 	"github.com/go-ole/go-ole/oleutil"
 	openuem_nats "github.com/open-uem/nats"
@@ -214,35 +213,99 @@ func (r *Report) getUpdatesHistoryWithCancelContext() error {
 }
 
 func (r *Report) getUpdatesHistory() error {
-	session, err := wu.NewUpdateSession()
+	// The history can have thousands of entries, so it's read directly with oleutil instead of
+	// ceshihao/windowsupdate, which never releases the COM objects it creates for each entry
+	unknown, err := oleutil.CreateObject("Microsoft.Update.Session")
+	if err != nil {
+		return err
+	}
+	defer unknown.Release()
+
+	session, err := unknown.QueryInterface(ole.IID_IDispatch)
+	if err != nil {
+		return err
+	}
+	defer session.Release()
+
+	searcherVariant, err := oleutil.CallMethod(session, "CreateUpdateSearcher")
+	if err != nil {
+		return err
+	}
+	searcher := searcherVariant.ToIDispatch()
+	defer searcher.Release()
+
+	totalVariant, err := oleutil.CallMethod(searcher, "GetTotalHistoryCount")
 	if err != nil {
 		return err
 	}
 
-	searcher, err := session.CreateUpdateSearcher()
+	historyVariant, err := oleutil.CallMethod(searcher, "QueryHistory", int32(0), int32(totalVariant.Val))
 	if err != nil {
 		return err
 	}
+	history := historyVariant.ToIDispatch()
+	defer history.Release()
 
-	result, err := searcher.QueryHistoryAll()
+	countVariant, err := oleutil.GetProperty(history, "Count")
 	if err != nil {
 		return err
 	}
 
 	updates := []openuem_nats.Update{}
-	for _, entry := range result {
-		if entry.ClientApplicationID == "MoUpdateOrchestrator" && entry.Date != nil {
-			update := openuem_nats.Update{
-				Title:      entry.Title,
-				Date:       *entry.Date,
-				SupportURL: entry.SupportUrl,
-			}
-			updates = append(updates, update)
+	for i := int32(0); i < int32(countVariant.Val); i++ {
+		update, err := getUpdateFromHistory(history, i)
+		if err != nil {
+			return err
+		}
+		if update != nil {
+			updates = append(updates, *update)
 		}
 	}
 	r.Updates = updates
 
 	return nil
+}
+
+// getUpdateFromHistory returns nil if the entry wasn't created by the Windows Update orchestrator or has no date
+func getUpdateFromHistory(history *ole.IDispatch, index int32) (*openuem_nats.Update, error) {
+	entryVariant, err := oleutil.GetProperty(history, "Item", index)
+	if err != nil {
+		return nil, err
+	}
+	entry := entryVariant.ToIDispatch()
+	defer entry.Release()
+
+	clientVariant, err := oleutil.GetProperty(entry, "ClientApplicationID")
+	if err != nil {
+		return nil, err
+	}
+	defer clientVariant.Clear()
+	if clientVariant.ToString() != "MoUpdateOrchestrator" {
+		return nil, nil
+	}
+
+	date, err := toTimeErr(oleutil.GetProperty(entry, "Date"))
+	if err != nil || date == nil {
+		return nil, err
+	}
+
+	titleVariant, err := oleutil.GetProperty(entry, "Title")
+	if err != nil {
+		return nil, err
+	}
+	defer titleVariant.Clear()
+
+	supportURLVariant, err := oleutil.GetProperty(entry, "SupportUrl")
+	if err != nil {
+		return nil, err
+	}
+	defer supportURLVariant.Clear()
+
+	return &openuem_nats.Update{
+		Title:      titleVariant.ToString(),
+		Date:       *date,
+		SupportURL: supportURLVariant.ToString(),
+	}, nil
 }
 
 // withRecover prevents a panic in the Windows Update COM calls (run in their own goroutine)
