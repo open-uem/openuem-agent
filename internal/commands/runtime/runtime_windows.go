@@ -47,6 +47,8 @@ func findProcessByName(name string) (uint32, error) {
 	if e != nil {
 		return 0, e
 	}
+	defer windows.CloseHandle(h)
+
 	p := windows.ProcessEntry32{Size: processEntrySize}
 	for {
 		e := windows.Process32Next(h, &p)
